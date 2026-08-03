@@ -3,6 +3,9 @@
 # Programacion Orientada a Objetos
 # ==========================================
 
+import json
+import os
+
 # ---------- CLASE PRODUCTO ----------
 
 class Producto:
@@ -81,9 +84,111 @@ class Venta:
 
 class Ferreteria:
     def __init__(self):
+        self.data_file = os.path.join(os.path.dirname(__file__), "ferreteria_data.json")
         self.productos = []
         self.ventas = []
         self.usuarios = []
+        self.cargar_datos()
+
+    def cargar_datos(self):
+        if not os.path.exists(self.data_file):
+            self._inicializar_datos()
+            return
+
+        try:
+            with open(self.data_file, "r", encoding="utf-8") as archivo:
+                data = json.load(archivo)
+
+            self.productos = [
+                Producto(
+                    prod["codigo"],
+                    prod["nombre"],
+                    prod["categoria"],
+                    prod["precio"],
+                    prod["stock"]
+                )
+                for prod in data.get("productos", [])
+            ]
+
+            self.usuarios = []
+            for usuario in data.get("usuarios", []):
+                nombre = usuario.get("nombre")
+                tipo = usuario.get("tipo")
+                if tipo == "Administrador":
+                    self.usuarios.append(Administrador(nombre))
+                else:
+                    self.usuarios.append(Cajero(nombre))
+
+            self.ventas = []
+            for venta_data in data.get("ventas", []):
+                prod_data = venta_data.get("producto", {})
+                producto = self.buscar_producto(prod_data.get("codigo"))
+                if producto is None:
+                    producto = Producto(
+                        prod_data.get("codigo", ""),
+                        prod_data.get("nombre", ""),
+                        prod_data.get("categoria", ""),
+                        prod_data.get("precio", 0.0),
+                        0
+                    )
+
+                venta = Venta(producto, venta_data.get("cantidad", 0))
+                venta.subtotal = venta_data.get("subtotal", venta.subtotal)
+                venta.impuesto = venta_data.get("impuesto", venta.impuesto)
+                venta.total = venta_data.get("total", venta.total)
+                self.ventas.append(venta)
+        except (json.JSONDecodeError, IOError):
+            print("No se pudo cargar la información guardada. Se usarán los datos predeterminados.")
+            self._inicializar_datos()
+
+    def guardar_datos(self):
+        data = {
+            "productos": [
+                {
+                    "codigo": producto.codigo,
+                    "nombre": producto.nombre,
+                    "categoria": producto.categoria,
+                    "precio": producto.precio,
+                    "stock": producto.stock,
+                }
+                for producto in self.productos
+            ],
+            "usuarios": [
+                {
+                    "nombre": usuario.nombre,
+                    "tipo": "Administrador" if isinstance(usuario, Administrador) else "Cajero",
+                }
+                for usuario in self.usuarios
+            ],
+            "ventas": [
+                {
+                    "producto": {
+                        "codigo": venta.producto.codigo,
+                        "nombre": venta.producto.nombre,
+                        "categoria": venta.producto.categoria,
+                        "precio": venta.producto.precio,
+                    },
+                    "cantidad": venta.cantidad,
+                    "subtotal": venta.subtotal,
+                    "impuesto": venta.impuesto,
+                    "total": venta.total,
+                }
+                for venta in self.ventas
+            ],
+        }
+
+        with open(self.data_file, "w", encoding="utf-8") as archivo:
+            json.dump(data, archivo, indent=4, ensure_ascii=False)
+
+    def _inicializar_datos(self):
+        self.productos = [
+            Producto("001", "Martillo", "Herramientas", 150, 20),
+            Producto("002", "Pintura Blanca", "Pinturas", 350, 15),
+            Producto("003", "Cemento", "Materiales", 220, 30),
+        ]
+        self.usuarios = []
+        self.ventas = []
+        self.guardar_datos()
 
     # -------------------------
     # PRODUCTOS
@@ -107,6 +212,7 @@ class Ferreteria:
         )
 
         self.productos.append(producto)
+        self.guardar_datos()
 
         print("Producto agregado correctamente.")
 
@@ -140,6 +246,7 @@ class Ferreteria:
             cantidad = int(input("Cantidad a agregar: "))
 
             producto.actualizar_stock(cantidad)
+            self.guardar_datos()
 
             print("Inventario actualizado.")
 
@@ -171,6 +278,7 @@ class Ferreteria:
         venta = Venta(producto, cantidad)
 
         self.ventas.append(venta)
+        self.guardar_datos()
 
         print("Venta realizada con exito.")
 
@@ -228,6 +336,7 @@ class Ferreteria:
             return
 
         self.usuarios.append(usuario)
+        self.guardar_datos()
 
         print("Usuario registrado correctamente.")
 
@@ -311,22 +420,8 @@ class Ferreteria:
 # PROGRAMA PRINCIPAL
 # ==========================================
 
-ferreteria = Ferreteria()
+if __name__ == "__main__":
+    ferreteria = Ferreteria()
+    ferreteria.menu()
 
-# Productos de ejemplo
 
-ferreteria.productos.append(
-    Producto("001", "Martillo", "Herramientas", 150, 20)
-)
-
-ferreteria.productos.append(
-    Producto("002", "Pintura Blanca", "Pinturas", 350, 15)
-)
-
-ferreteria.productos.append(
-    Producto("003", "Cemento", "Materiales", 220, 30)
-)
-
-# Inicio del sistema
-
-ferreteria.menu()

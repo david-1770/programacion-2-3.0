@@ -32,8 +32,9 @@ class Producto:
 # ---------- CLASE USUARIO ----------
 
 class Usuario:
-    def __init__(self, nombre):
+    def __init__(self, nombre, password=""):
         self.nombre = nombre
+        self.password = password
 
     def mostrar_info(self):
         print(f"Usuario: {self.nombre}")
@@ -42,19 +43,27 @@ class Usuario:
 # ---------- HERENCIA ----------
 
 class Administrador(Usuario):
-    def __init__(self, nombre):
-        super().__init__(nombre)
+    def __init__(self, nombre, password=""):
+        super().__init__(nombre, password)
 
     def mostrar_info(self):
         print(f"Administrador: {self.nombre}")
 
 
 class Cajero(Usuario):
-    def __init__(self, nombre):
-        super().__init__(nombre)
+    def __init__(self, nombre, password=""):
+        super().__init__(nombre, password)
 
     def mostrar_info(self):
         print(f"Cajero: {self.nombre}")
+
+
+class Cliente(Usuario):
+    def __init__(self, nombre, password=""):
+        super().__init__(nombre, password)
+
+    def mostrar_info(self):
+        print(f"Cliente: {self.nombre}")
 
 
 # ---------- CLASE VENTA ----------
@@ -113,11 +122,14 @@ class Ferreteria:
             self.usuarios = []
             for usuario in data.get("usuarios", []):
                 nombre = usuario.get("nombre")
+                password = usuario.get("password", "")
                 tipo = usuario.get("tipo")
                 if tipo == "Administrador":
-                    self.usuarios.append(Administrador(nombre))
+                    self.usuarios.append(Administrador(nombre, password))
+                elif tipo == "Cajero":
+                    self.usuarios.append(Cajero(nombre, password))
                 else:
-                    self.usuarios.append(Cajero(nombre))
+                    self.usuarios.append(Cliente(nombre, password))
 
             self.ventas = []
             for venta_data in data.get("ventas", []):
@@ -156,7 +168,10 @@ class Ferreteria:
             "usuarios": [
                 {
                     "nombre": usuario.nombre,
-                    "tipo": "Administrador" if isinstance(usuario, Administrador) else "Cajero",
+                    "password": usuario.password,
+                    "tipo": "Administrador" if isinstance(usuario, Administrador)
+                            else "Cajero" if isinstance(usuario, Cajero)
+                            else "Cliente",
                 }
                 for usuario in self.usuarios
             ],
@@ -186,9 +201,117 @@ class Ferreteria:
             Producto("002", "Pintura Blanca", "Pinturas", 350, 15),
             Producto("003", "Cemento", "Materiales", 220, 30),
         ]
-        self.usuarios = []
+        self.usuarios = [
+            Administrador("admin", "admin123"),
+            Cajero("cajero", "cajero123"),
+            Cliente("cliente", "cliente123"),
+        ]
         self.ventas = []
         self.guardar_datos()
+
+    def producto_a_dict(self, producto):
+        return {
+            "codigo": producto.codigo,
+            "nombre": producto.nombre,
+            "categoria": producto.categoria,
+            "precio": producto.precio,
+            "stock": producto.stock,
+        }
+
+    def usuario_a_dict(self, usuario):
+        return {
+            "nombre": usuario.nombre,
+            "tipo": "Administrador" if isinstance(usuario, Administrador)
+                    else "Cajero" if isinstance(usuario, Cajero)
+                    else "Cliente",
+        }
+
+    def buscar_usuario(self, nombre, tipo=None):
+        for usuario in self.usuarios:
+            if usuario.nombre == nombre and (tipo is None or usuario.__class__.__name__ == tipo):
+                return usuario
+        return None
+
+    def autenticar_usuario(self, nombre, password, tipo):
+        usuario = self.buscar_usuario(nombre, tipo)
+        return usuario is not None and usuario.password == password
+
+    def agregar_usuario_datos(self, nombre, password, tipo):
+        if self.buscar_usuario(nombre) is not None:
+            raise ValueError("Ya existe un usuario con ese nombre.")
+
+        if tipo == "Administrador":
+            usuario = Administrador(nombre, password)
+        elif tipo == "Cajero":
+            usuario = Cajero(nombre, password)
+        elif tipo == "Cliente":
+            usuario = Cliente(nombre, password)
+        else:
+            raise ValueError("Tipo de usuario invalido.")
+
+        self.usuarios.append(usuario)
+        self.guardar_datos()
+        return usuario
+
+    def venta_a_dict(self, venta):
+        return {
+            "producto": self.producto_a_dict(venta.producto),
+            "cantidad": venta.cantidad,
+            "subtotal": venta.subtotal,
+            "impuesto": venta.impuesto,
+            "total": venta.total,
+        }
+
+    def get_productos(self):
+        return [self.producto_a_dict(producto) for producto in self.productos]
+
+    def get_usuarios(self):
+        return [self.usuario_a_dict(usuario) for usuario in self.usuarios]
+
+    def get_ventas(self):
+        return [self.venta_a_dict(venta) for venta in self.ventas]
+
+    def agregar_producto_datos(self, codigo, nombre, categoria, precio, stock):
+        if self.buscar_producto(codigo) is not None:
+            raise ValueError("Ya existe un producto con ese codigo.")
+
+        producto = Producto(codigo, nombre, categoria, precio, stock)
+        self.productos.append(producto)
+        self.guardar_datos()
+        return producto
+
+    def actualizar_stock_producto(self, codigo, cantidad):
+        producto = self.buscar_producto(codigo)
+        if producto is None:
+            raise ValueError("Producto no encontrado.")
+
+        producto.actualizar_stock(cantidad)
+        self.guardar_datos()
+        return producto
+
+    def registrar_venta_producto(self, codigo, cantidad):
+        producto = self.buscar_producto(codigo)
+        if producto is None:
+            raise ValueError("Producto no encontrado.")
+
+        if cantidad <= 0:
+            raise ValueError("La cantidad debe ser mayor que cero.")
+
+        if cantidad > producto.stock:
+            raise ValueError("Stock insuficiente.")
+
+        producto.stock -= cantidad
+        venta = Venta(producto, cantidad)
+        self.ventas.append(venta)
+        self.guardar_datos()
+        return venta
+
+    def reporte_ventas_dict(self):
+        total_general = sum(venta.total for venta in self.ventas)
+        return {
+            "ventas": [self.venta_a_dict(venta) for venta in self.ventas],
+            "total_general": total_general,
+        }
 
     # -------------------------
     # PRODUCTOS
@@ -203,18 +326,11 @@ class Ferreteria:
         precio = float(input("Precio: "))
         stock = int(input("Stock inicial: "))
 
-        producto = Producto(
-            codigo,
-            nombre,
-            categoria,
-            precio,
-            stock
-        )
-
-        self.productos.append(producto)
-        self.guardar_datos()
-
-        print("Producto agregado correctamente.")
+        try:
+            self.agregar_producto_datos(codigo, nombre, categoria, precio, stock)
+            print("Producto agregado correctamente.")
+        except ValueError as exc:
+            print(exc)
 
     def mostrar_inventario(self):
 
@@ -239,19 +355,12 @@ class Ferreteria:
 
         codigo = input("Codigo del producto: ")
 
-        producto = self.buscar_producto(codigo)
-
-        if producto:
-
+        try:
             cantidad = int(input("Cantidad a agregar: "))
-
-            producto.actualizar_stock(cantidad)
-            self.guardar_datos()
-
+            self.actualizar_stock_producto(codigo, cantidad)
             print("Inventario actualizado.")
-
-        else:
-            print("Producto no encontrado.")
+        except ValueError as exc:
+            print(exc)
 
     # -------------------------
     # VENTAS
@@ -260,29 +369,14 @@ class Ferreteria:
     def registrar_venta(self):
 
         codigo = input("Codigo del producto: ")
-
-        producto = self.buscar_producto(codigo)
-
-        if producto is None:
-            print("Producto no encontrado.")
-            return
-
         cantidad = int(input("Cantidad a vender: "))
 
-        if cantidad > producto.stock:
-            print("Stock insuficiente.")
-            return
-
-        producto.stock -= cantidad
-
-        venta = Venta(producto, cantidad)
-
-        self.ventas.append(venta)
-        self.guardar_datos()
-
-        print("Venta realizada con exito.")
-
-        venta.mostrar_factura()
+        try:
+            venta = self.registrar_venta_producto(codigo, cantidad)
+            print("Venta realizada con exito.")
+            venta.mostrar_factura()
+        except ValueError as exc:
+            print(exc)
 
     # -------------------------
     # REPORTES
@@ -322,23 +416,20 @@ class Ferreteria:
         print("2. Cajero")
 
         opcion = input("Seleccione tipo: ")
-
         nombre = input("Nombre: ")
+        password = input("Contraseña: ")
 
-        if opcion == "1":
-            usuario = Administrador(nombre)
+        tipo = "Administrador" if opcion == "1" else "Cajero" if opcion == "2" else None
 
-        elif opcion == "2":
-            usuario = Cajero(nombre)
-
-        else:
+        if tipo is None:
             print("Opcion invalida.")
             return
 
-        self.usuarios.append(usuario)
-        self.guardar_datos()
-
-        print("Usuario registrado correctamente.")
+        try:
+            self.agregar_usuario_datos(nombre, password, tipo)
+            print("Usuario registrado correctamente.")
+        except ValueError as exc:
+            print(exc)
 
     def mostrar_usuarios(self):
 
